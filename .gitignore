@@ -1,0 +1,23 @@
+# Anki runtime data & local user state (DO NOT commit dictionary data or audio cache)
+user_files/
+addon/user_files/
+meta.json
+addon/meta.json
+
+# Build artifacts
+dist/
+*.ankiaddon
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

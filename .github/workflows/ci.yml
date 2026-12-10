@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Compile check Python sources
+        run: |
+          python -m py_compile addon/*.py scripts/*.py tests/*.py
+
+      - name: Check JS syntax
+        run: |
+          node --check addon/web/popup.js
+
+      - name: Run unit tests
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Build .ankiaddon package
+        run: |
+          python scripts/build_ankiaddon.py
+
+      - name: Upload .ankiaddon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: english-word-hint-ankiaddon
+          path: dist/*.ankiaddon

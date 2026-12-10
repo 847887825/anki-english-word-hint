@@ -1,0 +1,19 @@
+{
+    "enabled": true,
+    "triggerMode": "click",
+    "hoverDelayMs": 320,
+    "autoPlayOnClick": true,
+    "defaultAccent": "AmE",
+    "audioSource": "online_with_offline_fallback",
+    "maxInitialSenses": 3,
+    "maxInitialExamplesPerSense": 3,
+    "showEnglishDefinitions": true,
+    "showGrammarTags": true,
+    "showExampleAudioButton": true,
+    "enableInReviewer": true,
+    "enableInPreviewer": true,
+    "enableInCardLayout": false,
+    "popupMaxWidth": 460,
+    "popupFontSize": 14,
+    "toggleShortcut": "Ctrl+Shift+D"
+}
