@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-一款专为 **Anki 桌面版** 设计的轻量英语查词插件，参考 [Itukas/japanese-word-hint](https://github.com/Itukas/japanese-word-hint) 的英文词典与悬停卡片设计。
+一款专为 **Anki 桌面版** 设计的轻量英语查词插件，参考Itukas小南梁 [Itukas/japanese-word-hint](https://github.com/Itukas/japanese-word-hint) 的英文词典与悬停卡片设计。
 
 在 Anki 复习卡片或预览卡片时，**点击任意英文单词**即可在词旁弹出离线词典浮窗，查看 **美音/英音双音标、简明中文释义、牛津双解详细义项、中英双语例句**，并支持 **单词与例句实时朗读**。
 
