@@ -4,7 +4,7 @@
 
 A lightweight **Anki Desktop** add-on for instant English word lookup and pronunciation, inspired by [Itukas/japanese-word-hint](https://github.com/Itukas/japanese-word-hint).
 
-Click (or hover) any English word while reviewing or previewing Anki cards to display a clean floating popover with **BrE / AmE IPA phonetics, concise Chinese glosses, Oxford-style bilingual definitions, bilingual example sentences, and audio pronunciation**.
+Click (or hover) any English word while reviewing or previewing Anki cards to display a clean floating popover with **BrE / AmE IPA phonetics, concise Chinese glosses, etymology & morpheme roots, clickable related words, Oxford-style bilingual definitions, bilingual example sentences, and audio pronunciation**.
 
 ---
 
@@ -14,6 +14,10 @@ Click (or hover) any English word while reviewing or previewing Anki cards to di
 - **Fast offline dictionary**: Supports ~37,903 English headwords, regional BrE/AmE IPA shards, and inflected form lookup (`< 1 ms` warm lookup) once downloaded.
 - **One-click in-popup dictionary download**: On first use, clicking any word displays a **Download Offline Dictionary (~8.5 MB)** button with a live progress bar right inside the popup and automatically re-queries the clicked word once finished.
 - **Lemmatization & irregular cross-references**: Automatically resolves inflected words (`children → child`, `swimming → swim`) and promotes full definitions & examples for irregular redirects (`kept → keep`, `went → go`, `knew → know`, `hello → hallo`).
+- **Etymology, morpheme roots & word families (New in v1.1)**:
+  - Built-in offline prefix/root/suffix breakdown (`transportation = trans- + port + -ation`) works with zero internet.
+  - Fetches detailed **Chinese & English Wiktionary etymologies** asynchronously and caches them locally in SQLite (`user_files/etymology_cache.sqlite`) for instant offline reuse.
+  - Displays clickable **related / derived words** inside the etymology card so you can jump through word families with `←` back history.
 - **Word & sentence audio pronunciation**:
   - Dedicated **AmE** and **BrE** audio pills with optional auto-play on click (quick toggle directly in the popup header).
   - Clickable speaker icon next to every English example sentence.

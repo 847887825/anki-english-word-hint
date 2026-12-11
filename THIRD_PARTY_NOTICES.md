@@ -21,3 +21,8 @@ When a user clicks **"一键下载离线词库" (Download Offline Dictionary)** 
 ## Audio Pronunciation
 
 Word and example sentence audio is fetched on demand from public dictionary/TTS endpoints (Youdao Dictvoice / Google Translate TTS) and cached locally in `user_files/audio_cache/` for offline replay, with local Windows SAPI and Web Speech API (`window.speechSynthesis`) as offline fallbacks.
+
+## Etymology & Morpheme Breakdown
+
+- Built-in offline prefix, root, and suffix rules in `addon/etymology.py` are original code authored for this add-on (GPL-3.0-only).
+- Detailed Chinese/English etymology notes and related words are queried on demand from public dictionary endpoints (Youdao public dictionary API and [English Wiktionary](https://en.wiktionary.org/), whose text is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) and cached locally per user in `user_files/etymology_cache.sqlite`. No third-party etymology datasets are bundled in this repository.

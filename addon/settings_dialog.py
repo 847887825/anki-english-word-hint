@@ -24,6 +24,7 @@ from aqt.utils import tooltip
 
 from .audio import AudioManager
 from .dict_downloader import download_dictionary, get_dictionary_status
+from .etymology import EtymologyManager
 
 TRIGGER_OPTIONS = [
     ("click", "单击单词 (推荐)"),
@@ -42,6 +43,17 @@ AUDIO_SOURCE_OPTIONS = [
     ("offline_only", "仅本地缓存与系统离线语音"),
 ]
 
+ETYMOLOGY_LANG_OPTIONS = [
+    ("zh_first", "中文词源优先（无中文时显示英文 Wiktionary）"),
+    ("both", "中英双语词源同时显示"),
+    ("en_only", "仅显示英文词源"),
+]
+
+ETYMOLOGY_SOURCE_OPTIONS = [
+    ("online_with_offline_fallback", "在线词源优先 (自动本地缓存 + 离线词根拆解)"),
+    ("offline_only", "仅本地缓存与离线词根拆解"),
+]
+
 
 class SettingsDialog(QDialog):
     def __init__(
@@ -50,6 +62,7 @@ class SettingsDialog(QDialog):
         addon_dir: pathlib.Path,
         config: dict[str, Any],
         audio_manager: AudioManager,
+        etymology_manager: EtymologyManager,
         on_save: Callable[[dict[str, Any]], None],
         on_dictionary_updated: Callable[[], None],
     ) -> None:
@@ -57,6 +70,7 @@ class SettingsDialog(QDialog):
         self.addon_dir = addon_dir
         self.config = dict(config)
         self.audio_manager = audio_manager
+        self.etymology_manager = etymology_manager
         self.on_save = on_save
         self.on_dictionary_updated = on_dictionary_updated
 
@@ -123,7 +137,34 @@ class SettingsDialog(QDialog):
 
         root_layout.addWidget(audio_group)
 
-        # 3. Display
+        # 3. Etymology & Word Family
+        etym_group = QGroupBox("词源与同根词")
+        etym_form = QFormLayout(etym_group)
+
+        self.show_etym_cb = QCheckBox("显示单词词源与词根词缀拆解")
+        etym_form.addRow(self.show_etym_cb)
+
+        self.etym_lang_combo = QComboBox()
+        for value, label in ETYMOLOGY_LANG_OPTIONS:
+            self.etym_lang_combo.addItem(label, value)
+        etym_form.addRow("词源语言：", self.etym_lang_combo)
+
+        self.etym_source_combo = QComboBox()
+        for value, label in ETYMOLOGY_SOURCE_OPTIONS:
+            self.etym_source_combo.addItem(label, value)
+        etym_form.addRow("词源来源：", self.etym_source_combo)
+
+        etym_opts_row = QHBoxLayout()
+        self.etym_expanded_cb = QCheckBox("默认展开词源卡片")
+        self.show_rel_words_cb = QCheckBox("显示同根词 / 派生词（支持点击跳转）")
+        etym_opts_row.addWidget(self.etym_expanded_cb)
+        etym_opts_row.addWidget(self.show_rel_words_cb)
+        etym_opts_row.addStretch(1)
+        etym_form.addRow("显示选项：", etym_opts_row)
+
+        root_layout.addWidget(etym_group)
+
+        # 4. Display
         display_group = QGroupBox("浮窗内容与外观")
         display_form = QFormLayout(display_group)
 
@@ -180,6 +221,14 @@ class SettingsDialog(QDialog):
         cache_row.addWidget(self.clear_cache_btn)
         data_layout.addLayout(cache_row)
 
+        etym_cache_row = QHBoxLayout()
+        self.etym_cache_label = QLabel()
+        self.clear_etym_cache_btn = QPushButton("清空词源缓存")
+        self.clear_etym_cache_btn.clicked.connect(self._on_clear_etym_cache)
+        etym_cache_row.addWidget(self.etym_cache_label, 1)
+        etym_cache_row.addWidget(self.clear_etym_cache_btn)
+        data_layout.addLayout(etym_cache_row)
+
         root_layout.addWidget(data_group)
 
         # Buttons
@@ -218,6 +267,15 @@ class SettingsDialog(QDialog):
         )
         self.example_audio_cb.setChecked(bool(c.get("showExampleAudioButton", True)))
 
+        self.show_etym_cb.setChecked(bool(c.get("showEtymology", True)))
+        self._set_combo_by_data(self.etym_lang_combo, str(c.get("etymologyLanguage", "zh_first")))
+        self._set_combo_by_data(
+            self.etym_source_combo,
+            str(c.get("etymologySource", "online_with_offline_fallback")),
+        )
+        self.etym_expanded_cb.setChecked(bool(c.get("etymologyDefaultExpanded", True)))
+        self.show_rel_words_cb.setChecked(bool(c.get("showRelatedWords", True)))
+
         self.max_senses_spin.setValue(int(c.get("maxInitialSenses", 3)))
         self.max_examples_spin.setValue(int(c.get("maxInitialExamplesPerSense", 3)))
         self.show_en_def_cb.setChecked(bool(c.get("showEnglishDefinitions", True)))
@@ -244,6 +302,10 @@ class SettingsDialog(QDialog):
         count, total_bytes = self.audio_manager.cache_stats()
         mb = total_bytes / (1024 * 1024)
         self.cache_status_label.setText(f"本地发音缓存：{count} 个音频文件（{mb:.2f} MB）")
+
+        etym_count, etym_bytes = self.etymology_manager.cache_stats()
+        etym_kb = etym_bytes / 1024
+        self.etym_cache_label.setText(f"本地词源缓存：{etym_count} 条词条（{etym_kb:.1f} KB）")
 
     def _on_download_dictionary(self) -> None:
         self.download_dict_btn.setEnabled(False)
@@ -274,6 +336,11 @@ class SettingsDialog(QDialog):
         self._refresh_status_labels()
         tooltip(f"已清空 {removed} 个本地发音缓存文件", parent=self)
 
+    def _on_clear_etym_cache(self) -> None:
+        removed = self.etymology_manager.clear_cache()
+        self._refresh_status_labels()
+        tooltip(f"已清空 {removed} 条本地词源缓存", parent=self)
+
     def _on_accept(self) -> None:
         updated = dict(self.config)
         updated.update(
@@ -288,6 +355,11 @@ class SettingsDialog(QDialog):
                 "defaultAccent": self.accent_combo.currentData(),
                 "audioSource": self.audio_source_combo.currentData(),
                 "showExampleAudioButton": self.example_audio_cb.isChecked(),
+                "showEtymology": self.show_etym_cb.isChecked(),
+                "etymologyLanguage": self.etym_lang_combo.currentData(),
+                "etymologySource": self.etym_source_combo.currentData(),
+                "etymologyDefaultExpanded": self.etym_expanded_cb.isChecked(),
+                "showRelatedWords": self.show_rel_words_cb.isChecked(),
                 "maxInitialSenses": self.max_senses_spin.value(),
                 "maxInitialExamplesPerSense": self.max_examples_spin.value(),
                 "showEnglishDefinitions": self.show_en_def_cb.isChecked(),

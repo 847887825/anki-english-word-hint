@@ -14,6 +14,11 @@
     '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>' +
     "</svg>";
 
+  const ETYM_SVG =
+    '<svg class="ewh-etym-svg" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z"/>' +
+    "</svg>";
+
   const INTERACTIVE_SELECTOR = [
     "a",
     "button",
@@ -49,6 +54,10 @@
         showEnglishDefinitions: true,
         showGrammarTags: true,
         showExampleAudioButton: true,
+        showEtymology: true,
+        etymologyDefaultExpanded: true,
+        etymologyLanguage: "zh_first",
+        showRelatedWords: true,
         popupMaxWidth: 460,
         popupFontSize: 14,
       },
@@ -62,6 +71,10 @@
     visible: false,
     currentData: null,
     expanded: false,
+    etymOpen: true,
+    etymFull: false,
+    etymShowEn: false,
+    etymLoading: false,
     history: [],
     anchorRect: null,
     requestSeq: 0,
@@ -406,6 +419,198 @@
     return node;
   }
 
+  function renderEtymologySlot(slotEl) {
+    if (!slotEl) return;
+    slotEl.innerHTML = "";
+    if (!state.config.showEtymology || !state.currentData) return;
+
+    const etym = state.currentData.etymology || null;
+    const isLoading = Boolean(state.etymLoading);
+    const zhList = (etym && Array.isArray(etym.zh) && etym.zh) || [];
+    const enList = (etym && Array.isArray(etym.en) && etym.en) || [];
+    const morphemes = (etym && Array.isArray(etym.morphemes) && etym.morphemes) || [];
+    const relGroups =
+      state.config.showRelatedWords && etym && Array.isArray(etym.relWords) ? etym.relWords : [];
+
+    const hasAnyContent =
+      zhList.length > 0 || enList.length > 0 || morphemes.length > 0 || relGroups.length > 0;
+
+    if (!hasAnyContent && !isLoading) return;
+
+    const card = el("div", "ewh-etym-card");
+
+    // Card header (clickable to fold/unfold)
+    const header = el("div", "ewh-etym-header");
+    const titleRow = el("div", "ewh-etym-title-row");
+    titleRow.innerHTML = ETYM_SVG;
+    titleRow.appendChild(el("span", "ewh-etym-title", "词源与词根"));
+
+    let sourceTag = "";
+    if (isLoading && !zhList.length && !enList.length) {
+      sourceTag = "加载中…";
+    } else if (zhList.length > 0 && zhList[0].source) {
+      sourceTag = zhList[0].source;
+    } else if (enList.length > 0 && enList[0].source) {
+      sourceTag = enList[0].source;
+    } else if (morphemes.length > 0) {
+      sourceTag = "离线词根";
+    }
+    if (sourceTag) {
+      titleRow.appendChild(el("span", "ewh-etym-source", sourceTag));
+    }
+    header.appendChild(titleRow);
+
+    const controls = el("div", "ewh-etym-controls");
+    const langMode = state.config.etymologyLanguage || "zh_first";
+    if (langMode === "zh_first" && zhList.length > 0 && enList.length > 0) {
+      const langBtn = el(
+        "button",
+        "ewh-etym-lang-btn" + (state.etymShowEn ? " ewh-active" : ""),
+        state.etymShowEn ? "隐英" : "EN"
+      );
+      langBtn.type = "button";
+      langBtn.title = state.etymShowEn ? "隐藏英文词源" : "同时查看英文词源";
+      langBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        state.etymShowEn = !state.etymShowEn;
+        if (!state.etymOpen) state.etymOpen = true;
+        renderEtymologySlot(slotEl);
+      });
+      controls.appendChild(langBtn);
+    }
+
+    controls.appendChild(el("span", "ewh-etym-chevron", state.etymOpen ? "▾" : "▸"));
+    header.appendChild(controls);
+
+    header.addEventListener("click", () => {
+      state.etymOpen = !state.etymOpen;
+      renderEtymologySlot(slotEl);
+    });
+    card.appendChild(header);
+
+    if (state.etymOpen) {
+      const body = el("div", "ewh-etym-body");
+
+      // 1. Offline morpheme breakdown chips
+      if (morphemes.length > 0) {
+        const mRow = el("div", "ewh-morphemes");
+        morphemes.forEach((m, idx) => {
+          if (idx > 0) mRow.appendChild(el("span", "ewh-morph-plus", "+"));
+          const chip = el(
+            "span",
+            "ewh-morph-chip" + (m.kind === "root" ? " ewh-morph-root" : "")
+          );
+          chip.appendChild(el("span", "ewh-morph-part", m.part));
+          if (m.meaning) {
+            chip.appendChild(el("span", "ewh-morph-meaning", m.meaning));
+          }
+          mRow.appendChild(chip);
+        });
+        body.appendChild(mRow);
+      }
+
+      // 2. Etymology text (zh / en according to user language setting)
+      const blocks = [];
+      if (langMode === "en_only") {
+        enList.forEach((it) => blocks.push({ text: it.text, isEn: true }));
+      } else if (langMode === "both") {
+        zhList.forEach((it) => blocks.push({ text: it.text, isEn: false }));
+        enList.forEach((it) => blocks.push({ text: it.text, isEn: true }));
+      } else {
+        if (zhList.length > 0) {
+          zhList.forEach((it) => blocks.push({ text: it.text, isEn: false }));
+          if (state.etymShowEn) {
+            enList.forEach((it) => blocks.push({ text: it.text, isEn: true }));
+          }
+        } else {
+          enList.forEach((it) => blocks.push({ text: it.text, isEn: true }));
+        }
+      }
+
+      if (blocks.length > 0) {
+        const textWrap = el("div", "ewh-etym-text-wrap");
+        const combinedLen = blocks.reduce((acc, b) => acc + b.text.length, 0);
+        const combinedLines = blocks.reduce((acc, b) => acc + b.text.split("\n").length, 0);
+        const needsClamp = combinedLen > 145 || combinedLines > 4;
+
+        blocks.forEach((b, idx) => {
+          const p = el(
+            "div",
+            "ewh-etym-text" +
+              (b.isEn ? " ewh-etym-en" : "") +
+              (needsClamp && !state.etymFull && idx === 0 ? " ewh-clamped" : "")
+          );
+          p.textContent = b.text;
+          if (!needsClamp || state.etymFull || idx === 0) {
+            textWrap.appendChild(p);
+          }
+        });
+
+        if (needsClamp) {
+          const moreBtn = el(
+            "button",
+            "ewh-etym-more-btn",
+            state.etymFull ? "收起词源" : "展开完整词源"
+          );
+          moreBtn.type = "button";
+          moreBtn.addEventListener("click", () => {
+            state.etymFull = !state.etymFull;
+            renderEtymologySlot(slotEl);
+          });
+          textWrap.appendChild(moreBtn);
+        }
+        body.appendChild(textWrap);
+      } else if (isLoading) {
+        body.appendChild(el("div", "ewh-etym-loading", "正在获取详细词源说明…"));
+      }
+
+      // 3. Related word family (clickable pills!)
+      const flatRel = [];
+      for (const group of relGroups) {
+        for (const w of group.words || []) {
+          if (w && w.word) {
+            flatRel.push({ pos: group.pos || "", word: w.word, meaning: w.meaning || "" });
+          }
+          if (flatRel.length >= 8) break;
+        }
+        if (flatRel.length >= 8) break;
+      }
+
+      if (flatRel.length > 0) {
+        const relWrap = el("div", "ewh-rel-wrap");
+        relWrap.appendChild(el("div", "ewh-rel-label", "同根词 / 派生词（点击跳转）："));
+        const relList = el("div", "ewh-rel-list");
+        for (const item of flatRel) {
+          const pill = el("button", "ewh-rel-pill");
+          pill.type = "button";
+          pill.title = `${item.word}${item.pos ? " (" + item.pos + ")" : ""} ${item.meaning}`.trim();
+          pill.appendChild(el("span", "ewh-rel-word", item.word));
+          if (item.meaning) {
+            const shortMeaning = item.meaning.split(/[；;，,]/)[0].trim();
+            if (shortMeaning) {
+              pill.appendChild(el("span", "ewh-rel-meaning", shortMeaning));
+            }
+          }
+          pill.addEventListener("click", () => {
+            const curWord =
+              (state.currentData && (state.currentData.word || state.currentData.queried)) || "";
+            if (curWord && curWord.toLowerCase() !== item.word.toLowerCase()) {
+              state.history.push(curWord);
+            }
+            lookupAndShow(item.word, "", state.anchorRect, null, false);
+          });
+          relList.appendChild(pill);
+        }
+        relWrap.appendChild(relList);
+        body.appendChild(relWrap);
+      }
+
+      card.appendChild(body);
+    }
+
+    slotEl.appendChild(card);
+  }
+
   function renderPopup(data) {
     ensureUI();
     state.currentData = data;
@@ -599,6 +804,9 @@
         body.appendChild(dlBox);
       } else {
         body.appendChild(el("div", "ewh-status-msg", data.message || `未收录 “${displayWord}”`));
+        const etymSlot = el("div", "ewh-etym-slot");
+        body.appendChild(etymSlot);
+        renderEtymologySlot(etymSlot);
         if (data.reason === "not_found") {
           body.appendChild(
             el("div", "ewh-hint-footer", "提示：仍可点击上方「美 / 英」按钮试听该词读音。")
@@ -620,6 +828,11 @@
         }
         body.appendChild(sumBox);
       }
+
+      // Etymology & word family card
+      const etymSlot = el("div", "ewh-etym-slot");
+      body.appendChild(etymSlot);
+      renderEtymologySlot(etymSlot);
 
       // Inflection / morphology notes
       if (Array.isArray(data.notes) && data.notes.length > 0) {
@@ -746,6 +959,9 @@
     state.visible = false;
     state.currentData = null;
     state.expanded = false;
+    state.etymLoading = false;
+    state.etymFull = false;
+    state.etymShowEn = false;
     state.history = [];
     state.manualPositioned = false;
     state.lastHoverKey = "";
@@ -767,6 +983,10 @@
     } else {
       state.expanded = false;
     }
+    state.etymOpen = state.config.etymologyDefaultExpanded !== false;
+    state.etymFull = false;
+    state.etymShowEn = false;
+    state.etymLoading = false;
 
     const shouldAutoPlay =
       allowAutoPlay !== undefined
@@ -778,7 +998,18 @@
       "ewh:lookup:" + JSON.stringify({ word, fallback: fallback || "" }),
       (result) => {
         if (seq !== state.requestSeq || !result) return;
+        const needEtymFetch = Boolean(
+          state.config.showEtymology && result.etymologyNeedsFetch && result.etymologyWord
+        );
+        state.etymLoading = needEtymFetch;
         renderPopup(result);
+
+        if (needEtymFetch) {
+          callBridge(
+            "ewh:etymology:" + JSON.stringify({ word: result.etymologyWord })
+          );
+        }
+
         if (shouldAutoPlay) {
           const speakWord = result.found ? result.word : result.queried;
           if (speakWord) {
@@ -956,6 +1187,21 @@
   window.__EWH__ = {
     hide: hidePopup,
     speakFallback,
+    onEtymologyLoaded(word, etymData) {
+      if (!state.visible || !state.currentData || !word) return;
+      const expected = String(state.currentData.etymologyWord || "").toLowerCase();
+      if (expected !== String(word).toLowerCase()) return;
+      state.etymLoading = false;
+      state.currentData.etymology = etymData;
+      state.currentData.etymologyNeedsFetch = false;
+      const slot = state.popup && state.popup.querySelector(".ewh-etym-slot");
+      if (slot) {
+        renderEtymologySlot(slot);
+        if (!state.manualPositioned) {
+          positionPopup(state.anchorRect);
+        }
+      }
+    },
     onDownloadProgress(info) {
       if (!info) return;
       state.download.active = true;

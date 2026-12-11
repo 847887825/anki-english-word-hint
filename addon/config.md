@@ -15,6 +15,11 @@
 - `showEnglishDefinitions`: 是否在详细释义中同时展示英文原版释义。
 - `showGrammarTags`: 是否显示 `[Tn]`、`[C]` 等语法标记。
 - `showExampleAudioButton`: 是否在每条例句旁显示朗读按钮。
+- `showEtymology`: 是否在浮窗中显示单词词源与词根词缀拆解。
+- `etymologyDefaultExpanded`: 词源卡片是否默认展开。
+- `etymologyLanguage`: 词源语言显示模式，可选 `"zh_first"`（中文优先，无中文时显示英文）、`"both"`（中英双语同时显示）、`"en_only"`（仅英文词源）。
+- `etymologySource`: 词源获取方式，`"online_with_offline_fallback"`（在线拉取并自动本地缓存，离线自动回退词根拆解）或 `"offline_only"`（仅本地缓存与离线词根拆解）。
+- `showRelatedWords`: 是否在词源卡片中显示同根词 / 派生词（支持点击直接跳转查词）。
 - `enableInReviewer`: 在复习界面启用。
 - `enableInPreviewer`: 在浏览器的卡片预览窗口启用。
 - `enableInCardLayout`: 在卡片模板编辑预览窗口启用。

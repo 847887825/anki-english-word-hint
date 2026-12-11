@@ -18,6 +18,7 @@ from aqt.utils import tooltip
 from .audio import AUDIO_CALLER, AudioManager
 from .dict_downloader import download_dictionary
 from .dictionary import EnglishDictionary
+from .etymology import EtymologyManager
 from .settings_dialog import SettingsDialog
 
 ADDON_DIR = pathlib.Path(__file__).resolve().parent
@@ -35,6 +36,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "showEnglishDefinitions": True,
     "showGrammarTags": True,
     "showExampleAudioButton": True,
+    "showEtymology": True,
+    "etymologyDefaultExpanded": True,
+    "etymologyLanguage": "zh_first",
+    "etymologySource": "online_with_offline_fallback",
+    "showRelatedWords": True,
     "enableInReviewer": True,
     "enableInPreviewer": True,
     "enableInCardLayout": False,
@@ -45,6 +51,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 _dictionary = EnglishDictionary(ADDON_DIR)
 _audio = AudioManager(ADDON_DIR)
+_etymology = EtymologyManager(ADDON_DIR)
 _toggle_action: Optional[QAction] = None
 _download_lock = threading.Lock()
 _download_in_progress = False
@@ -70,6 +77,10 @@ def _frontend_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "showEnglishDefinitions": bool(cfg.get("showEnglishDefinitions", True)),
         "showGrammarTags": bool(cfg.get("showGrammarTags", True)),
         "showExampleAudioButton": bool(cfg.get("showExampleAudioButton", True)),
+        "showEtymology": bool(cfg.get("showEtymology", True)),
+        "etymologyDefaultExpanded": bool(cfg.get("etymologyDefaultExpanded", True)),
+        "etymologyLanguage": str(cfg.get("etymologyLanguage", "zh_first")),
+        "showRelatedWords": bool(cfg.get("showRelatedWords", True)),
         "popupMaxWidth": int(cfg.get("popupMaxWidth", 460)),
         "popupFontSize": int(cfg.get("popupFontSize", 14)),
     }
@@ -235,6 +246,27 @@ def _start_dictionary_download(context: Any) -> str:
     return "started"
 
 
+def _send_etymology_to_web(context: Any, word: str, etym_data: dict[str, Any]) -> None:
+    web = _get_context_web(context)
+    if web is None and mw.reviewer and getattr(mw.reviewer, "web", None) is not None:
+        web = mw.reviewer.web
+    if web is None:
+        return
+    js_word = json.dumps(word, ensure_ascii=False)
+    js_data = json.dumps(etym_data, ensure_ascii=False)
+
+    def _run() -> None:
+        try:
+            web.eval(
+                f"window.__EWH__ && window.__EWH__.onEtymologyLoaded && "
+                f"window.__EWH__.onEtymologyLoaded({js_word}, {js_data});"
+            )
+        except Exception:
+            pass
+
+    mw.taskman.run_on_main(_run)
+
+
 def _on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tuple[bool, Any]:
     if not isinstance(message, str) or not message.startswith("ewh:"):
         return handled
@@ -252,7 +284,42 @@ def _on_js_message(handled: tuple[bool, Any], message: str, context: Any) -> tup
         if result.get("reason") == "dictionary_missing":
             with _download_lock:
                 result["downloadInProgress"] = _download_in_progress
+        else:
+            cfg = get_config()
+            if cfg.get("showEtymology", True):
+                cross_ref = result.get("crossRef") or {}
+                etym_word = str(
+                    cross_ref.get("word")
+                    or (result.get("word") if result.get("found") else result.get("queried"))
+                    or ""
+                ).strip()
+                if etym_word:
+                    etym_data, needs_fetch = _etymology.get_cached_or_offline(etym_word)
+                    result["etymology"] = etym_data
+                    result["etymologyWord"] = etym_word
+                    result["etymologyNeedsFetch"] = bool(
+                        needs_fetch
+                        and cfg.get("etymologySource", "online_with_offline_fallback")
+                        != "offline_only"
+                    )
         return (True, result)
+
+    if message.startswith("ewh:etymology:"):
+        raw_payload = message[len("ewh:etymology:") :]
+        try:
+            data = json.loads(raw_payload)
+            word = str(data.get("word", "")).strip()
+        except Exception:
+            word = raw_payload.strip()
+        cfg = get_config()
+        source_mode = str(cfg.get("etymologySource", "online_with_offline_fallback"))
+        if word:
+            _etymology.fetch_async(
+                word,
+                source_mode=source_mode,
+                on_done=lambda res, w=word: _send_etymology_to_web(context, w, res),
+            )
+        return (True, {"ok": True})
 
     if message == "ewh:download_dictionary":
         status = _start_dictionary_download(context)
@@ -308,6 +375,7 @@ def open_settings_dialog() -> None:
         addon_dir=ADDON_DIR,
         config=get_config(),
         audio_manager=_audio,
+        etymology_manager=_etymology,
         on_save=save_config,
         on_dictionary_updated=_dictionary.clear_cache,
     )

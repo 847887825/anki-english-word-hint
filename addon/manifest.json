@@ -1,8 +1,8 @@
 {
     "package": "english_word_hint",
     "name": "English Word Hint (点击查词与发音)",
-    "version": "1.0.0",
-    "human_version": "1.0.0",
+    "version": "1.1.0",
+    "human_version": "1.1.0",
     "min_point_version": 231000,
     "author": "Inspired by Itukas/japanese-word-hint"
 }

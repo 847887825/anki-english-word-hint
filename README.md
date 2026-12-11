@@ -4,7 +4,7 @@
 
 一款专为 **Anki 桌面版** 设计的轻量英语查词插件，参考Itukas小南梁 [Itukas/japanese-word-hint](https://github.com/Itukas/japanese-word-hint) 的英文词典与悬停卡片设计。
 
-在 Anki 复习卡片或预览卡片时，**点击任意英文单词**即可在词旁弹出离线词典浮窗，查看 **美音/英音双音标、简明中文释义、牛津双解详细义项、中英双语例句**，并支持 **单词与例句实时朗读**。
+在 Anki 复习卡片或预览卡片时，**点击任意英文单词**即可在词旁弹出离线词典浮窗，查看 **美音/英音双音标、简明中文释义、词源与词根词缀、同根词、牛津双解详细义项、中英双语例句**，并支持 **单词与例句实时朗读**。
 
 ---
 
@@ -16,6 +16,10 @@
 - **词形还原与不规则动词原形联动**：
   - 点击变形词（如 `children`、`swimming`、`studies`）自动查回原形（`child`、`swim`、`study`）。
   - 点击不规则形式（如 `kept`、`went`、`knew`、`hello`）会自动关联原形（`keep`、`go`、`know`、`hallo`）并直接展示完整释义和例句。
+- **词源、词根词缀与同根词（v1.1 新增）**：
+  - 内置离线常见词根/词缀速拆（如 `transportation = trans-(跨越) + port(搬运) + -ation(名词)`），断网也能即时辅助记忆。
+  - 支持拉取详细**中文词源与英文 Wiktionary 词源**并自动持久化缓存至本地 SQLite（`user_files/etymology_cache.sqlite`），二次查询离线秒出、零卡顿。
+  - 展示**同根词 / 派生词**标签（如 `democracy` → `democratic`、`democrat`），点击任意同根词可在浮窗内直接跳转查词并用 `←` 返回。
 - **美音 / 英音 + 例句朗读**：
   - 浮窗顶部提供 **美音 (`AmE`)** 与 **英音 (`BrE`)** 朗读按钮，支持点击查词时自动读音（浮窗右上角可一键切换「自动读 / 静音」）。
   - 每条英文例句旁都有独立小喇叭图标，点击即可朗读整句例句。
@@ -72,6 +76,10 @@ python scripts/install_local.py
 | `maxInitialExamplesPerSense` | `3` | 每个义项默认展示例句条数 |
 | `showEnglishDefinitions` | `true` | 是否同时显示英文原版释义（牛津双解） |
 | `showExampleAudioButton` | `true` | 是否在每条例句旁显示朗读按钮 |
+| `showEtymology` | `true` | 是否显示词源卡片与离线词根词缀拆解 |
+| `etymologyLanguage` | `"zh_first"` | 词源语言：中文优先 (`zh_first`) / 中英双语 (`both`) / 仅英文 (`en_only`) |
+| `etymologySource` | `"online_with_offline_fallback"` | 在线词源优先（本地 SQLite 自动缓存 + 离线词根）或仅离线 |
+| `showRelatedWords` | `true` | 是否显示可点击跳转的同根词 / 派生词 |
 | `enableInReviewer` / `enableInPreviewer` | `true` / `true` | 在复习界面与浏览器卡片预览窗口生效 |
 
 ---
@@ -86,6 +94,7 @@ anki-english-word-hint/
 │   ├── __init__.py         # Anki 钩子、JS Bridge、菜单与配置
 │   ├── dictionary.py       # 离线词典查询、LRU 缓存与词形还原
 │   ├── formatter.py        # 简明释义、详细义项与双语例句解析
+│   ├── etymology.py        # 词源解析、离线词根词缀拆解与 SQLite 缓存
 │   ├── audio.py            # 多口音朗读、磁盘缓存与离线回退
 │   ├── dict_downloader.py  # 词库下载与 SHA256 校验
 │   ├── settings_dialog.py  # PyQt6 中文设置界面

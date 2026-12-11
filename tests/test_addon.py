@@ -264,6 +264,11 @@ if str(REPO_ROOT) not in sys.path:
 addon_pkg = importlib.import_module("addon")
 from addon.audio import AudioManager  # noqa: E402
 from addon.dictionary import EnglishDictionary  # noqa: E402
+from addon.etymology import (  # noqa: E402
+    EtymologyManager,
+    _extract_wiktionary_paragraphs,
+    analyze_morphemes_offline,
+)
 
 
 class TestDictionaryAndFormatter(unittest.TestCase):
@@ -345,6 +350,91 @@ class TestAudioManagerOffline(unittest.TestCase):
             self.assertEqual(am.cache_stats(), (0, 0))
 
 
+class TestEtymologyAndMorphemes(unittest.TestCase):
+    def test_offline_morpheme_breakdown(self) -> None:
+        parts = analyze_morphemes_offline("transportation")
+        self.assertEqual([p["part"] for p in parts], ["trans-", "port", "-ation"])
+        self.assertEqual([p["kind"] for p in parts], ["prefix", "root", "suffix"])
+
+        parts_phil = analyze_morphemes_offline("philosophy")
+        self.assertEqual([p["part"] for p in parts_phil], ["philo-", "soph", "-y"])
+
+        parts_sub = analyze_morphemes_offline("submarine")
+        self.assertEqual([p["part"] for p in parts_sub], ["sub-", "mar", "-ine"])
+
+        # Short native words should not produce noisy splits
+        self.assertEqual(analyze_morphemes_offline("keep"), [])
+        self.assertEqual(analyze_morphemes_offline("apple"), [])
+
+    def test_wiktionary_html_cleaner(self) -> None:
+        raw_html = (
+            '<div class="etymon-warning"><p>Etymology link to -ity is ambiguous</p></div>'
+            "<p>From <i>Serendip</i> +&#8206; <i>-ity</i>.<sup class=\"reference\">[1]</sup></p>"
+            "<p>Coined by Horace Walpole in 1754.</p>"
+        )
+        cleaned = _extract_wiktionary_paragraphs(raw_html)
+        self.assertNotIn("ambiguous", cleaned)
+        self.assertNotIn("[1]", cleaned)
+        self.assertIn("From Serendip + -ity.", cleaned)
+        self.assertIn("Horace Walpole", cleaned)
+
+    def test_sqlite_cache_and_fallback(self) -> None:
+        fake_youdao = {
+            "zh": [{"text": "源自古法语 transporter。", "source": "有道"}],
+            "en": [{"text": "From Latin transporto.", "source": "Wiktionary"}],
+            "relWords": [
+                {"pos": "n.", "words": [{"word": "transportation", "meaning": "运输"}]}
+            ],
+            "stem": "transport",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            em = EtymologyManager(pathlib.Path(tmp))
+            # Lazy DB: should not exist until first write
+            self.assertFalse(em.db_path.exists())
+            offline, needs_fetch = em.get_cached_or_offline("transport")
+            self.assertTrue(needs_fetch)
+            self.assertEqual([p["part"] for p in offline["morphemes"]], ["trans-", "port"])
+
+            with mock.patch("addon.etymology._fetch_youdao_etymology", return_value=fake_youdao) as m_yd:
+                res1 = em.fetch_and_cache("transport")
+                self.assertEqual(m_yd.call_count, 1)
+                self.assertEqual(res1["zh"][0]["text"], "源自古法语 transporter。")
+                self.assertEqual(res1["relWords"][0]["words"][0]["word"], "transportation")
+
+                # Second lookup hits SQLite cache immediately with zero network
+                cached, needs_fetch2 = em.get_cached_or_offline("transport")
+                self.assertFalse(needs_fetch2)
+                self.assertTrue(cached["cached"])
+                self.assertEqual(cached["zh"][0]["text"], "源自古法语 transporter。")
+
+                res2 = em.fetch_and_cache("transport", source_mode="offline_only")
+                self.assertEqual(res2["zh"][0]["text"], "源自古法语 transporter。")
+                self.assertEqual(m_yd.call_count, 1)
+
+            count, size = em.cache_stats()
+            self.assertEqual(count, 1)
+            self.assertGreater(size, 0)
+            self.assertEqual(em.clear_cache(), 1)
+            self.assertEqual(em.cache_stats()[0], 0)
+
+    def test_wiktionary_fallback_when_youdao_misses(self) -> None:
+        fake_wikt = {
+            "zh": [],
+            "en": [{"text": "Coined by Horace Walpole in 1754.", "source": "Wiktionary"}],
+            "relWords": [],
+            "stem": "",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            em = EtymologyManager(pathlib.Path(tmp))
+            with (
+                mock.patch("addon.etymology._fetch_youdao_etymology", return_value=None),
+                mock.patch("addon.etymology._fetch_wiktionary_etymology", return_value=fake_wikt) as m_wk,
+            ):
+                res = em.fetch_and_cache("serendipity")
+                self.assertEqual(m_wk.call_count, 1)
+                self.assertIn("Horace Walpole", res["en"][0]["text"])
+
+
 class TestAnkiHooksAndPopupDownload(unittest.TestCase):
     def test_context_injection_and_js_bridge(self) -> None:
         self.assertEqual(len(WEB_EXPORTS), 1)
@@ -402,6 +492,37 @@ class TestAnkiHooksAndPopupDownload(unittest.TestCase):
         self.assertIn("onDownloadProgress", joined)
         self.assertIn("onDownloadComplete", joined)
         self.assertIn("37903", joined)
+
+    def test_etymology_bridge_command_pushes_result(self) -> None:
+        class Reviewer:
+            def __init__(self):
+                self.web = AQT_MOD.mw.reviewer.web
+
+        rev = Reviewer()
+        rev.web.evals.clear()
+        fake_etym = {
+            "word": "transport",
+            "zh": [{"text": "来自拉丁语 transporto。", "source": "有道"}],
+            "en": [],
+            "relWords": [],
+            "morphemes": [{"part": "trans-", "kind": "prefix", "meaning": "跨越/转移"}],
+            "hasContent": True,
+        }
+
+        def fake_fetch_async(word, source_mode="online_with_offline_fallback", on_done=None):
+            if on_done:
+                on_done(fake_etym)
+
+        with mock.patch.object(addon_pkg._etymology, "fetch_async", side_effect=fake_fetch_async):
+            handled, res = addon_pkg._on_js_message(
+                (False, None), 'ewh:etymology:{"word":"transport"}', rev
+            )
+
+        self.assertTrue(handled)
+        self.assertEqual(res, {"ok": True})
+        joined = "\n".join(rev.web.evals)
+        self.assertIn("onEtymologyLoaded", joined)
+        self.assertIn("transporto", joined)
 
 
 class TestLocalInstalledDictionaryIfPresent(unittest.TestCase):
